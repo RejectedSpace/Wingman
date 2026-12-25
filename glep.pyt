@@ -67,7 +67,7 @@ class Companion(QWidget):
     dropState = State.IDLE_STILL
     runTimer:QTimer = QTimer()
     tired:bool = False
-    happy:bool = False
+    happy:bool = True
     mouseLeftDown:bool = False
     mouseRightDown:bool = False
 
@@ -85,7 +85,7 @@ class Companion(QWidget):
         self.label = QLabel(self)
         self.label.setScaledContents(True)
 
-        self.setSprite(self.idle)
+        self.setSprite(self.idleHappy)
         
         # FORWARD mouse events from label → window
         self.label.mousePressEvent = self.mousePressEvent
@@ -310,7 +310,7 @@ class Companion(QWidget):
         elif time <= 9:
             if seed < 0.7:
                 return State.IDLE_STILL if not self.tired else State.IDLE_TIRED
-            elif seed < 0.9:
+            elif seed < 0.95:
                 return State.IDLE_TIRED if not self.tired else State.IDLE_STILL
             else:
                 return State.SLEEPING
@@ -357,7 +357,7 @@ class Companion(QWidget):
             self.state = state
 
         
-        print("Switched state to", self.state)
+        #print("Switched state to", self.state)
         
         
         match(self.state):
