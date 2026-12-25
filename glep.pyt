@@ -12,24 +12,33 @@ from ctypes import wintypes
 class State(Enum):
     IDLE_STILL = 0
     IDLE_WALK = 1
-    BALL_WALK = 2
-    BALL_RUN = 3
-    PICKED_UP = 4
-    REACTING = 5
+    FALL_ASLEEP = 2
+    SLEEPING = 3
+    SLEEPING_PICKED_UP = 4
+    RISE = 5
+    PHONE_WALK = 6
+    PHONE_RUN = 7
+    PICKED_UP = 8
+    REACTING = 9
 
 class Companion(QWidget):
 
     path:str = "Animations/"
-    idle:str = path + "wingman-idle-anim.gif"
+    idle:str = path + "idle.gif"
     pickup:str = path + "pickup.gif"
     walk:str = path + "walk.gif"
     run:str = path + "run.gif"
+    fall:str = path + "fall.gif"
+    sleep:str = path + "sleep.gif"
+    sleepPickup:str = path + "sleepPickup.gif"
+    rise:str = path + "rise.gif"
     state:int = State.IDLE_STILL
     idleSpotX:int = 0
     idleSpotY:int = 0
     idleWaitTime:int = 0
     idleSpotReached: bool = True
-    ballActive:bool = False
+    phoneActive:bool = False
+    sleepCount:int = 0
     delta:float = 0.01
     speed:float = 3.0
     run_multiplier:float = 2
@@ -66,35 +75,45 @@ class Companion(QWidget):
         self.timer.start((int)(self.delta * 1000))
 
         self.runTimer.setSingleShot(True)
-        self.runTimer.timeout.connect(lambda: (self.switchState(State.BALL_RUN, False)))
+        self.runTimer.timeout.connect(lambda: (self.switchState(State.PHONE_RUN, False)))
 
         self.resetIdleTimer()
 
     def mousePressEvent(self, event):
+        if self.state == State.FALL_ASLEEP or self.state == State.RISE:
+            return
+
         if event.button() == Qt.MouseButton.LeftButton:
             self.drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
-            self.switchState(State.PICKED_UP, False)
+            if self.state != State.SLEEPING:
+                self.switchState(State.PICKED_UP, False)
+            else:
+                self.sleepCount -= 1
+                self.switchState(State.SLEEPING_PICKED_UP, False)
         
-        if event.button() == Qt.MouseButton.RightButton and not self.ballActive:
-            self.ballActive = True
-            self.switchState(State.BALL_WALK)
+        if event.button() == Qt.MouseButton.RightButton and not self.phoneActive and self.state != State.SLEEPING:
+            self.phoneActive = True
+            self.switchState(State.PHONE_WALK)
 
-            self.ball = Ball()
-            self.ball.move(event.globalPosition().toPoint())
-            self.ball.released = False
-            self.ball.show()
+            self.phone = Phone()
+            self.phone.move(event.globalPosition().toPoint())
+            self.phone.released = False
+            self.phone.show()
 
     def mouseMoveEvent(self, event):
         if event.buttons() & Qt.MouseButton.LeftButton and self.drag_pos is not None:
             self.move(event.globalPosition().toPoint() - self.drag_pos)
 
     def mouseReleaseEvent(self, event):
+        if self.state == State.FALL_ASLEEP or self.state == State.RISE:
+            return
+
         if event.button() == Qt.MouseButton.LeftButton:
             self.drag_pos = None
             self.switchState(self.dropState)
         
-        if event.button() == Qt.MouseButton.RightButton:
-            self.ball.mouseReleaseEvent(event)
+        if event.button() == Qt.MouseButton.RightButton and self.state != State.SLEEPING:
+            self.phone.mouseReleaseEvent(event)
 
     def setSprite(self, image:str):
         self.movie = QMovie(image)
@@ -115,28 +134,33 @@ class Companion(QWidget):
         transformed = pixmap.transformed(QTransform().scale(xTransform, 1))
 
         self.label.setPixmap(transformed)
-        if(self.state == State.BALL_WALK or self.state == State.BALL_RUN):
-            xDist = self.ball.x() - self.x()
-            yDist = self.ball.y() - self.y()
+        if(self.state == State.PHONE_WALK or self.state == State.PHONE_RUN):
+            xDist = self.phone.x() - self.x()
+            yDist = self.phone.y() - self.y()
 
-            #Flips Sprite if ball is on right
+            #Flips Sprite if phone is on right
             self.flipped = xDist > 0
 
             distanceMagnitude = math.sqrt(xDist**2 + yDist**2)
             if(distanceMagnitude <= 5):
-                if(self.ball.released):
+                if(self.phone.released):
                     self.switchState(State.IDLE_STILL)
-                    self.ballActive = False
-                    self.ball.hide()
-            elif(self.state == State.BALL_WALK or self.state == State.BALL_RUN):
-                runModifier = self.run_multiplier if self.state == State.BALL_RUN else 1
+                    self.phoneActive = False
+                    self.phone.hide()
+            elif(self.state == State.PHONE_WALK or self.state == State.PHONE_RUN):
+                runModifier = self.run_multiplier if self.state == State.PHONE_RUN else 1
                 xVel = self.speed * runModifier * xDist / distanceMagnitude
                 yVel = self.speed * runModifier * yDist / distanceMagnitude
                 self.move((int)(self.x() + xVel), (int)(self.y() + yVel))
         elif(self.state == State.IDLE_STILL):
             if(self.idleWaitTime <= 0):
-                self.setNewIdleSpot()
-                self.switchState(State.IDLE_WALK)
+                rand = random.random()
+                if(rand > 0.1):
+                    self.switchState(State.FALL_ASLEEP)
+                    self.sleepCount = 10
+                else:
+                    self.setNewIdleSpot()
+                    self.switchState(State.IDLE_WALK)
             else:
                 self.idleWaitTime -= self.delta
         elif(self.state == State.IDLE_WALK):
@@ -153,8 +177,6 @@ class Companion(QWidget):
                 xVel = self.speed / 1.5 * xDist / distanceMagnitude
                 yVel = self.speed / 1.5 * yDist / distanceMagnitude
                 self.move((int)(self.x() + xVel), (int)(self.y() + yVel))
-                
-
 
     def resetIdleTimer(self):
         cumFreq = random.random()
@@ -175,11 +197,17 @@ class Companion(QWidget):
             self.runTimer.stop()
 
         if react:
+            if self.state == State.SLEEPING_PICKED_UP:
+                if self.sleepCount > 0:
+                    self.switchState(State.SLEEPING, react=False)
+                else:
+                    self.switchState(State.RISE, react=False)
+                return
             self.reactTimer = QTimer()
             self.reactTimer.singleShot(500, lambda: (self.switchState(state, react=False)))
             self.state = State.REACTING
         else:
-            if self.state == State.PICKED_UP or state != State.PICKED_UP and self.state != State.REACTING and state != State.BALL_RUN:
+            if self.state == State.PICKED_UP or self.state != State.RISE and state != State.PICKED_UP and state != State.SLEEPING_PICKED_UP and state != State.SLEEPING and state != State.RISE and self.state != State.REACTING and state != State.PHONE_RUN:
                 return
             self.reactTimer = None
             self.state = state
@@ -194,11 +222,24 @@ class Companion(QWidget):
                 self.setSprite(self.idle)
             case State.IDLE_WALK:
                 self.setSprite(self.walk)
-            case State.BALL_WALK:
+            case State.FALL_ASLEEP:
+                self.setSprite(self.fall)
+                self.reactTimer = QTimer()
+                self.reactTimer.singleShot(1300, lambda: (self.switchState(State.SLEEPING, react=False)))
+            case State.SLEEPING:
+                self.dropState = self.state
+                self.setSprite(self.sleep)
+            case State.SLEEPING_PICKED_UP:
+                self.setSprite(self.sleepPickup)
+            case State.RISE:
+                self.setSprite(self.rise)
+                self.reactTimer = QTimer()
+                self.reactTimer.singleShot(2200, lambda: (self.switchState(State.IDLE_STILL, react=False)))
+            case State.PHONE_WALK:
                 self.dropState = self.state
                 self.setSprite(self.walk)
                 self.runTimer.start(1500)
-            case State.BALL_RUN:
+            case State.PHONE_RUN:
                 self.setSprite(self.run)
             case State.PICKED_UP:
                 self.setSprite(self.pickup)
@@ -210,11 +251,11 @@ class Companion(QWidget):
         
         self.label.setPixmap(transformed)
 
-class Ball(QWidget):
+class Phone(QWidget):
 
 
-    path:str = "SpriteFrames/Ball/"
-    ball:str = path + "ball.png"
+    path:str = "SpriteFrames/Phone/"
+    phone:str = path + "phone.png"
     xVel:float = 0.0
     yVel:float = 0.0
     delta:float = 0.01
@@ -235,7 +276,7 @@ class Ball(QWidget):
         self.label = QLabel(self)
         self.label.setScaledContents(True)
 
-        self.setSprite(self.ball)
+        self.setSprite(self.phone)
         
         # FORWARD mouse events from label → window
         self.label.mousePressEvent = self.mousePressEvent
