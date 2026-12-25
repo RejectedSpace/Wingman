@@ -7,31 +7,39 @@ from PyQt6.QtWidgets import QApplication, QLabel, QWidget
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QMovie, QCursor, QPixmap, QTransform
 from threading import Timer
+from datetime import datetime
 from ctypes import wintypes
 
 class State(Enum):
     IDLE_STILL = 0
-    IDLE_WALK = 1
-    FALL_ASLEEP = 2
-    SLEEPING = 3
-    SLEEPING_PICKED_UP = 4
-    RISE = 5
-    PHONE_WALK = 6
-    PHONE_RUN = 7
-    PICKED_UP = 8
-    REACTING = 9
+    IDLE_TIRED = 1
+    IDLE_WALK = 2
+    FALL_ASLEEP = 3
+    SLEEPING = 4
+    SLEEPING_PICKED_UP = 5
+    RISE = 6
+    PHONE_WALK = 7
+    PHONE_RUN = 8
+    TIRED_WALK = 9
+    PICKED_UP = 10
+    REACTING = 11
+    TIRED_REACTING = 12
+    TALK = 13
 
 class Companion(QWidget):
 
     path:str = "Animations/"
     idle:str = path + "idle.gif"
+    idleTired:str = path + "tired.gif"
     pickup:str = path + "pickup.gif"
     walk:str = path + "walk.gif"
     run:str = path + "run.gif"
+    tiredWalk:str = path + "tiredWalk.gif"
     fall:str = path + "fall.gif"
     sleep:str = path + "sleep.gif"
     sleepPickup:str = path + "sleepPickup.gif"
     rise:str = path + "rise.gif"
+    talk:str = path + "talk.gif"
     state:int = State.IDLE_STILL
     idleSpotX:int = 0
     idleSpotY:int = 0
@@ -45,6 +53,7 @@ class Companion(QWidget):
     flipped:bool = False
     dropState = State.IDLE_STILL
     runTimer:QTimer = QTimer()
+    tired:bool = False
 
     def __init__(self):
         super().__init__()
@@ -77,7 +86,51 @@ class Companion(QWidget):
         self.runTimer.setSingleShot(True)
         self.runTimer.timeout.connect(lambda: (self.switchState(State.PHONE_RUN, False)))
 
-        self.resetIdleTimer()
+        seed = random.random()
+        print(seed)
+        time = datetime.now().time().hour
+
+        if time >= 20 or time <= 6:
+            if seed < 0.1:
+                self.resetIdleTimer()
+            elif seed < 0.3:
+                self.tired = True
+                self.state = State.IDLE_TIRED
+                self.setSprite(self.idleTired)
+                self.resetIdleTimer()
+            else:
+                self.tired = True
+                self.state = State.SLEEPING
+                self.setSprite(self.sleep)
+                self.sleepCount = 5
+        elif time <= 9:
+            if seed < 0.1:
+                self.resetIdleTimer()
+            elif seed < 0.3:
+                self.tired = True
+                self.state = State.SLEEPING
+                self.setSprite(self.sleep)
+                self.sleepCount = 5
+            else:
+                self.tired = True
+                self.state = State.IDLE_TIRED
+                self.setSprite(self.idleTired)
+                self.resetIdleTimer()
+        else:
+            if seed < 0.1:
+                self.tired = True
+                self.state = State.IDLE_TIRED
+                self.setSprite(self.idleTired)
+                self.resetIdleTimer()
+            elif seed < 0.3:
+                self.tired = True
+                self.state = State.SLEEPING
+                self.setSprite(self.sleep)
+                self.sleepCount = 5
+            else:
+                self.resetIdleTimer()
+                
+
 
     def mousePressEvent(self, event):
         if self.state == State.FALL_ASLEEP or self.state == State.RISE:
@@ -144,7 +197,10 @@ class Companion(QWidget):
             distanceMagnitude = math.sqrt(xDist**2 + yDist**2)
             if(distanceMagnitude <= 5):
                 if(self.phone.released):
-                    self.switchState(State.IDLE_STILL)
+                    if not self.tired:
+                        self.switchState(State.IDLE_STILL)
+                    else:
+                        self.switchState(State.IDLE_TIRED)
                     self.phoneActive = False
                     self.phone.hide()
             elif(self.state == State.PHONE_WALK or self.state == State.PHONE_RUN):
@@ -152,15 +208,28 @@ class Companion(QWidget):
                 xVel = self.speed * runModifier * xDist / distanceMagnitude
                 yVel = self.speed * runModifier * yDist / distanceMagnitude
                 self.move((int)(self.x() + xVel), (int)(self.y() + yVel))
-        elif(self.state == State.IDLE_STILL):
+        elif(self.state == State.IDLE_STILL or self.state == State.IDLE_TIRED):
             if(self.idleWaitTime <= 0):
-                rand = random.random()
-                if(rand > 0.1):
-                    self.switchState(State.FALL_ASLEEP)
-                    self.sleepCount = 10
-                else:
-                    self.setNewIdleSpot()
-                    self.switchState(State.IDLE_WALK)
+                new_state = self.chooseTimeBasedIdle()
+                match(new_state):
+                    case State.IDLE_STILL:
+                        self.tired = False
+                        if self.state == State.IDLE_STILL or random.random() < 0.3:
+                            self.setNewIdleSpot()
+                            self.switchState(State.IDLE_WALK)
+                        else:
+                            self.switchState(State.IDLE_STILL)
+                    case State.IDLE_TIRED:
+                        self.tired = True
+                        if self.state != State.IDLE_TIRED:
+                            self.switchState(State.IDLE_TIRED)
+                    case State.SLEEPING:
+                        self.tried = True
+                        if self.state == State.SLEEPING:
+                            self.resetIdleTimer()
+                        else:
+                            self.switchState(State.FALL_ASLEEP)
+                            self.sleepCount = 5
             else:
                 self.idleWaitTime -= self.delta
         elif(self.state == State.IDLE_WALK):
@@ -183,7 +252,35 @@ class Companion(QWidget):
 
         #Inverse of an exponential distribution function with mean 30
         self.idleWaitTime = 5 - 25 * math.log(cumFreq)
-        print("New wait time: ", self.idleWaitTime)
+        if self.state == State.SLEEPING:
+            self.idleWaitTime *= 120
+        print("New wait time: ", self.idleWaitTime) 
+
+    def chooseTimeBasedIdle(self):
+        seed = random.random()
+        time = datetime.now().time().hour
+
+        if time >= 20 or time <= 6:
+            if seed < 0.5:
+                return State.IDLE_STILL
+            elif seed < 0.7:
+                return State.IDLE_TIRED
+            else:
+                return State.SLEEPING
+        elif time <= 9:
+            if seed < 0.5:
+                return State.IDLE_STILL
+            elif seed < 0.8:
+                return State.IDLE_TIRED
+            else:
+                return State.SLEEPING
+        else:
+            if seed < 0.9:
+                return State.IDLE_STILL
+            elif seed < 0.925:
+                return State.IDLE_TIRED
+            else:
+                return State.IDLE_SLEEPING
 
     def setNewIdleSpot(self):
         screenSize = QApplication.primaryScreen().size()
@@ -205,9 +302,9 @@ class Companion(QWidget):
                 return
             self.reactTimer = QTimer()
             self.reactTimer.singleShot(500, lambda: (self.switchState(state, react=False)))
-            self.state = State.REACTING
+            self.state = State.REACTING if not self.tired else State.TIRED_REACTING
         else:
-            if self.state == State.PICKED_UP or self.state != State.RISE and state != State.PICKED_UP and state != State.SLEEPING_PICKED_UP and state != State.SLEEPING and state != State.RISE and self.state != State.REACTING and state != State.PHONE_RUN:
+            if self.state == State.PICKED_UP or self.state != State.RISE and state != State.PICKED_UP and state != State.SLEEPING_PICKED_UP and state != State.SLEEPING and state != State.RISE and self.state != State.REACTING and self.state != State.TIRED_REACTING and state != State.PHONE_RUN:
                 return
             self.reactTimer = None
             self.state = state
@@ -220,6 +317,11 @@ class Companion(QWidget):
                 self.dropState = self.state
                 self.resetIdleTimer()
                 self.setSprite(self.idle)
+            case State.IDLE_TIRED:
+                self.tired = True
+                self.dropState = self.state
+                self.resetIdleTimer()
+                self.setSprite(self.idleTired)
             case State.IDLE_WALK:
                 self.setSprite(self.walk)
             case State.FALL_ASLEEP:
@@ -227,14 +329,16 @@ class Companion(QWidget):
                 self.reactTimer = QTimer()
                 self.reactTimer.singleShot(1300, lambda: (self.switchState(State.SLEEPING, react=False)))
             case State.SLEEPING:
+                self.tired = True
                 self.dropState = self.state
+                self.resetIdleTimer()
                 self.setSprite(self.sleep)
             case State.SLEEPING_PICKED_UP:
                 self.setSprite(self.sleepPickup)
             case State.RISE:
                 self.setSprite(self.rise)
                 self.reactTimer = QTimer()
-                self.reactTimer.singleShot(2200, lambda: (self.switchState(State.IDLE_STILL, react=False)))
+                self.reactTimer.singleShot(2200, lambda: (self.switchState(State.IDLE_TIRED if self.tired else State.IDLE_STILL, react=False)))
             case State.PHONE_WALK:
                 self.dropState = self.state
                 self.setSprite(self.walk)
@@ -245,6 +349,8 @@ class Companion(QWidget):
                 self.setSprite(self.pickup)
             case State.REACTING:
                 self.setSprite(self.idle)
+            case State.TIRED_REACTING:
+                self.setSprite(self.idleTired)
 
         pixmap = self.movie.currentPixmap()
         transformed = pixmap.transformed(QTransform().scale(-1 if self.flipped else 1, 1))
