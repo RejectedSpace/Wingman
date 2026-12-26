@@ -146,9 +146,29 @@ class Companion(QWidget):
             else:
                 self.resetIdleTimer()
 
+        self.dropState = self.state
+
     def keyPressEvent(self, event):
         if event.text() == "`":
             quit()
+        if event.text() == "1":
+            self.toggleZLayer()
+
+    def toggleZLayer(self):
+        is_on_top = bool(self.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
+
+        self.destroy()
+
+        if is_on_top:
+            self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, False)
+            self.setWindowFlag(Qt.WindowType.WindowStaysOnBottomHint, True)
+            self.show()
+            self.lower()
+        else:
+            self.setWindowFlag(Qt.WindowType.WindowStaysOnBottomHint, False)
+            self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+            self.show()
+            self.raise_()
 
     def mousePressEvent(self, event):
         if self.mouseLeftDown or self.mouseRightDown or self.state == State.FALL_ASLEEP or self.state == State.RISE:
